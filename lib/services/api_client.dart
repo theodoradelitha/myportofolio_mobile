@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:myportofolio_mobile/config.dart';
+import 'package:myportofolio_mobile/models/experience.dart';
 import 'package:myportofolio_mobile/models/project.dart';
 
 /// Thrown when an API request fails, either with a non-2xx status code or
@@ -30,7 +31,7 @@ class ApiException implements Exception {
 /// HTTP client for the MyPortfolio Django REST Framework backend.
 ///
 /// All network calls go through this class, so screens only deal with
-/// [Project] objects and [ApiException]s. The [http.Client] can be
+/// [Project] and [Experience] objects and [ApiException]s. The [http.Client] can be
 /// replaced, which lets tests use `MockClient` instead of a real server.
 ///
 /// Header names are plain strings instead of `dart:io`'s `HttpHeaders`,
@@ -82,6 +83,46 @@ class ApiClient {
       ),
     );
     return Project.fromJson(_decode(response) as Map<String, dynamic>);
+  }
+
+  /// Lists every experience, newest first. Public, so no token is sent.
+  Future<List<Experience>> getExperiences() async {
+    final response = await _send(
+      () => _client.get(
+        _uri('/api/v1/experiences/'),
+        headers: const {'Accept': 'application/json'},
+      ),
+    );
+    final decoded = _decode(response) as List<dynamic>;
+    return decoded
+        .map((item) => Experience.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Creates [experience] on the server and returns the saved copy, which
+  /// includes the id and start time Django assigned.
+  Future<Experience> createExperience(
+    Experience experience, {
+    required String token,
+  }) async {
+    final response = await _send(
+      () => _client.post(
+        _uri('/api/v1/experiences/'),
+        headers: {..._jsonHeaders, ..._authHeader(token)},
+        body: jsonEncode(experience.toJson()),
+      ),
+    );
+    return Experience.fromJson(_decode(response) as Map<String, dynamic>);
+  }
+
+  /// Deletes the experience with [id]. The server answers 204 No Content.
+  Future<void> deleteExperience(String id, {required String token}) async {
+    await _send(
+      () => _client.delete(
+        _uri('/api/v1/experiences/${Uri.encodeComponent(id)}/'),
+        headers: {'Accept': 'application/json', ..._authHeader(token)},
+      ),
+    );
   }
 
   /// Exchanges a username and password for an auth token.
