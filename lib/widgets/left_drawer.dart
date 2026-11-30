@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/screens/experience_form_page.dart';
+import 'package:myportofolio_mobile/screens/experience_list_page.dart';
 import 'package:myportofolio_mobile/screens/project_form_page.dart';
 import 'package:myportofolio_mobile/screens/project_list_page.dart';
 import 'package:myportofolio_mobile/services/auth_state.dart';
@@ -8,7 +9,13 @@ import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:provider/provider.dart';
 
 /// The screens that can be opened from the drawer.
-enum DrawerDestination { home, projects, addProject, addExperience }
+enum DrawerDestination {
+  home,
+  projects,
+  addProject,
+  experiences,
+  addExperience,
+}
 
 /// Navigation menu that slides in from the left of every main screen.
 class LeftDrawer extends StatelessWidget {
@@ -55,7 +62,10 @@ class LeftDrawer extends StatelessWidget {
         // After the await only the captured navigator is used.
         if (!await ensureLoggedIn(context) || !navigator.mounted) return;
         openOnTopOfHome(const ProjectFormPage());
+      case DrawerDestination.experiences:
+        openOnTopOfHome(const ExperienceListPage());
       case DrawerDestination.addExperience:
+        if (!await ensureLoggedIn(context) || !navigator.mounted) return;
         openOnTopOfHome(const ExperienceFormPage());
     }
   }
@@ -148,6 +158,12 @@ class LeftDrawer extends StatelessWidget {
             destination: DrawerDestination.addProject,
             icon: Icons.add_circle_outline,
             label: 'Add Project',
+          ),
+          _buildTile(
+            context,
+            destination: DrawerDestination.experiences,
+            icon: Icons.badge_outlined,
+            label: 'View Experience',
           ),
           _buildTile(
             context,

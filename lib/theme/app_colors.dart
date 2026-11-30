@@ -23,4 +23,8 @@ abstract final class AppColors {
   /// Not part of the website palette. A muted olive that sits well next to
   /// the maroons, so every action card can have a clearly different color.
   static const Color olive = Color(0xFF4F5D2F);
+
+  /// Not part of the website palette either. A warm cocoa brown for the
+  /// View Experience card, dark enough for cream text (WCAG AA).
+  static const Color cocoa = Color(0xFF6B4226);
 }

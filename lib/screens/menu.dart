@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/data/portfolio_data.dart';
 import 'package:myportofolio_mobile/models/item_homepage.dart';
 import 'package:myportofolio_mobile/screens/experience_form_page.dart';
+import 'package:myportofolio_mobile/screens/experience_list_page.dart';
 import 'package:myportofolio_mobile/screens/project_form_page.dart';
 import 'package:myportofolio_mobile/screens/project_list_page.dart';
 import 'package:myportofolio_mobile/services/auth_state.dart';
@@ -33,6 +34,12 @@ class MyHomePage extends StatelessWidget {
       Icons.add_circle,
       AppColors.olive,
       onTap: _openProjectForm,
+    ),
+    ItemHomepage(
+      "View Experience",
+      Icons.badge,
+      AppColors.cocoa,
+      onTap: _openExperienceList,
     ),
     ItemHomepage(
       "Add Experience",
@@ -67,11 +74,19 @@ class MyHomePage extends StatelessWidget {
     navigator.push(MaterialPageRoute(builder: (_) => const ProjectFormPage()));
   }
 
-  // push() keeps the home screen underneath, so the system Back button and
-  // the AppBar's back arrow both return to it.
-  static void _openExperienceForm(BuildContext context) {
+  static void _openExperienceList(BuildContext context) {
     Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const ExperienceFormPage()));
+        .push(MaterialPageRoute(builder: (_) => const ExperienceListPage()));
+  }
+
+  /// Adding an experience saves it to Django, so it also needs a logged-in
+  /// owner. push() keeps the home screen underneath, so Back returns to it.
+  static Future<void> _openExperienceForm(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    if (!await ensureLoggedIn(context) || !navigator.mounted) return;
+    navigator.push(
+      MaterialPageRoute(builder: (_) => const ExperienceFormPage()),
+    );
   }
 
   static void _showAboutSheet(BuildContext context) {
@@ -195,13 +210,9 @@ class _ActionGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         // A card needs about 135 px of width for its label, so phones get
-        // 2 columns, wider screens 3, and at the full 720 px content width
-        // all five actions fit on one row.
-        final crossAxisCount = switch (constraints.maxWidth) {
-          >= 720 => 5,
-          >= 440 => 3,
-          _ => 2,
-        };
+        // 2 columns (three rows) and wider screens 3 (two even rows of the
+        // six actions).
+        final crossAxisCount = constraints.maxWidth >= 440 ? 3 : 2;
 
         return GridView.count(
           crossAxisCount: crossAxisCount,
