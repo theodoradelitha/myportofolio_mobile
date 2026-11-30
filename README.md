@@ -9,7 +9,7 @@
 MyPortfolio Mobile is the Flutter client for my personal portfolio website (built with Django in Assignments 1–6). It reads my projects and experience from the website's Django REST Framework API (`/api/v1/`), and after logging in with a DRF token I can add projects and add or delete experiences from my phone.
 
 - **Backend repository:** [theodoradelitha/myportofolio](https://github.com/theodoradelitha/myportofolio) (the API used by this app is on the `feat/tutorial-ten` branch)
-- **Deployed website / API base URL:** `https://delitha-theodora-myportofolio.pws.cs.ui.ac.id` (see [Backend](#backend) for the deployment note)
+- **Deployed website:** `https://delitha-theodora-myportofolio.pws.cs.ui.ac.id`. This deployment is older than Tutorial 10, so it does not serve the token or experience API yet. Run the backend locally to test the app (see [Backend](#backend)).
 
 ---
 
@@ -65,7 +65,7 @@ python manage.py runserver
 
 Reading projects and experiences needs no account. Adding a project or adding/deleting an experience needs the superuser's username and password in the app's login screen. Other accounts can log in, but the API answers `403` for writes.
 
-> **Deployment note:** the PWS deployment at `https://delitha-theodora-myportofolio.pws.cs.ui.ac.id` only serves this API after the backend branch above is pushed to PWS. Until then, run the backend locally as shown.
+> **Deployment note:** the PWS deployment at `https://delitha-theodora-myportofolio.pws.cs.ui.ac.id` has not been updated with this API yet, so run the backend locally as shown. Once the branch above is deployed there, the app can use it with `--dart-define=API_BASE_URL=https://delitha-theodora-myportofolio.pws.cs.ui.ac.id`.
 
 | Method | Endpoint | Auth | Purpose |
 |---|---|---|---|
