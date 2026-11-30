@@ -1,10 +1,15 @@
 # MyPortfolio Mobile
 
+[![CI](https://github.com/theodoradelitha/myportofolio_mobile/actions/workflows/main.yaml/badge.svg?branch=main)](https://github.com/theodoradelitha/myportofolio_mobile/actions/workflows/main.yaml)
+
 **Name:** Delitha Theodora  
 **NPM:** 2506553585  
 **Class:** PBP KKI  
 
-MyPortfolio Mobile is the Flutter client for my personal portfolio website (built with Django in Assignments 1–6). It shows my identity, my portfolio projects and experience, and lets me draft new projects and experiences from my phone. In a later tutorial it will be connected to the Django REST API (`/api/v1/`) I built in Tutorial 07.
+MyPortfolio Mobile is the Flutter client for my personal portfolio website (built with Django in Assignments 1–6). It reads my projects and experience from the website's Django REST Framework API (`/api/v1/`), and after logging in with a DRF token I can add projects and add or delete experiences from my phone.
+
+- **Backend repository:** [theodoradelitha/myportofolio](https://github.com/theodoradelitha/myportofolio) (the API used by this app is on the `feat/tutorial-ten` branch)
+- **Deployed website / API base URL:** `https://delitha-theodora-myportofolio.pws.cs.ui.ac.id` (see [Backend](#backend) for the deployment note)
 
 ---
 
@@ -12,86 +17,160 @@ MyPortfolio Mobile is the Flutter client for my personal portfolio website (buil
 
 - **Profile info cards:** three `InfoCard`s showing my NPM, full name and class.
 - **Welcome header:** styled like the hero section of my website, with a serif greeting, my roles (Front-End Developer, UI/UX Design, UX Researcher) as outlined chips, and two tilted stars on the sides.
-- **Action menu:** five `ItemCard`s, each with its own icon and background color from my website's palette (maroon, olive, vintage burgundy, dusty rose and wine red). Every tap shows a `SnackBar`: *"You pressed the [Button Name] button!"*
-  - **View Projects:** opens a list of my portfolio projects (OH26, DDP026, Symbiocle) with tech-stack chips.
-  - **Add Project:** a validated form (title, category dropdown, tech stack, description, optional link). Saving shows the entered data in a dialog and clears the form. Saved projects also show up in View Projects, marked *Not synced* because they are kept in memory only.
-  - **Add Experience:** a validated form that follows the Experience model of my Django portfolio: role/position, category dropdown, description, optional thumbnail URL, and an optional end date chosen with a date picker (empty means the experience is ongoing). Saving shows every entered value in a dialog and clears the form. The new experience also shows up in About Me, marked *Not synced*.
-  - **About Me:** a bottom sheet with my roles and experience, including experiences added from the app.
-  - **Logout:** a confirmation dialog. There is no login yet, so confirming tells the user that logout will be connected to Django authentication later instead of pretending to log out.
-- **Drawer navigation:** a `LeftDrawer` on every screen with Home, View Projects, Add Project and Add Experience. Home goes back to the existing home screen, and other screens open on top of home, so the same screen is never stacked twice.
-- **Design matching my portfolio website:** the same maroon and cream palette (`AppColors`, named after the CSS variables of the website), the same fonts (Butler for headings, TT Chocolates for body text, Genty for project titles), outlined chips and the star decoration from the website. All of it is set up once in `AppTheme`, so the widgets don't hardcode their own styles.
-- **Responsive layout:** the pages scroll, the content is width-capped on web/desktop, the action grid uses 2, 3 or 5 columns depending on the width, and the layout is tested at 320×640 without overflow, including the experience form with the keyboard open.
-- **Widget tests** for all of the above, plus a check that the cream text on every action card meets the WCAG AA contrast ratio.
+- **Action menu:** six `ItemCard`s, each with its own icon and background color from my website's palette. Every tap shows a `SnackBar`: *"You pressed the [Button Name] button!"*
+  - **View Projects / View Experience:** public lists loaded from `GET /api/v1/projects/` and `GET /api/v1/experiences/` with `FutureBuilder`, pull-to-refresh, and loading, error (with Retry) and empty states. Tapping an item opens a detail page with every field.
+  - **Add Project / Add Experience:** validated forms that send `POST` requests with `Authorization: Token <key>`. Opening them asks for login first.
+  - **Delete experience:** a logged-in owner can delete an experience from its detail page after confirming. The list reloads afterwards.
+  - **About Me:** a bottom sheet with my roles and a link to my experience.
+  - **Logout:** a confirmation dialog, then the token is revoked on the server (`POST /api/v1/auth/logout/`) and forgotten locally.
+- **Token login:** `LoginPage` exchanges a Django username and password for a DRF token. The token lives in `AuthState` (a `ChangeNotifier`), so the drawer switches between Login and Logout by itself. When the server answers `401` (for example after the token was deleted in Django Admin), the app clears the session, asks to log in again and retries the request once.
+- **Drawer navigation:** a `LeftDrawer` on every main screen with Home, View Projects, Add Project, View Experience, Add Experience and Login/Logout. Home goes back to the existing home screen and other screens open on top of it, so the same screen is never stacked twice.
+- **Design matching my portfolio website:** the same maroon and cream palette (`AppColors`), fonts (Butler, TT Chocolates, Genty), outlined chips and the star decoration, all set up once in `AppTheme`.
+- **Responsive layout:** the pages scroll, the content is width-capped on web/desktop, the action grid uses 2 or 3 columns, and the layout is tested at 320×640 without overflow, including the experience form with the keyboard open.
+- **Tests:** 101 unit and widget tests. The API is replaced by a `MockClient` fake backend that follows the real permission rules (public reads, 401 without a valid token, 403 for non-owners, 404 for missing items).
+- **CI/CD:** GitHub Actions runs code generation, formatting, analysis and tests on every pull request and push to `main`, then builds a release APK and uploads it as the `app-release-apk` artifact.
 
 ## Tech Stack
 
 - Flutter 3.47 (stable), Dart 3.13
 - Material 3 with a custom theme in `lib/theme/` (`AppColors` + `AppTheme`) built from my website's palette
 - Custom fonts (Butler, TT Chocolates, Genty) bundled as assets and declared in `pubspec.yaml`. The files were converted from the woff2 fonts used on my website.
-- `material_ui` for the Material widgets (the package the Material library moves to in Flutter 3.50). No other third-party packages besides the defaults from `flutter create`
+- `material_ui` for the Material widgets (the package the Material library moves to in Flutter 3.50)
+- `http` for API calls, `provider` (`MultiProvider`, `ChangeNotifierProvider`) to share `ApiClient` and `AuthState`, and `json_annotation` + `json_serializable` + `build_runner` to generate the JSON code of the models
+- GitHub Actions with [very_good_workflows](https://github.com/VeryGoodOpenSource/very_good_workflows) for CI
 
 ## Setup & Running
 
-1. Install the Flutter SDK and check your environment with `flutter doctor`.
-2. Clone the repository and open the folder:
+### Prerequisites
+
+- Flutter SDK (stable, 3.47 or newer) with Dart 3.13. Check your environment with `flutter doctor`.
+- For Android: Android Studio with an emulator, or a phone with USB debugging. For the web: Chrome.
+- Python 3 for the Django backend.
+
+### Backend
+
+The app needs my Django portfolio running with the Tutorial 10 / Assignment 9 API (token login and the experience endpoints):
+
+```bash
+git clone https://github.com/theodoradelitha/myportofolio.git
+cd myportofolio
+git switch feat/tutorial-ten
+python -m venv env
+source env/bin/activate            # Windows: env\Scripts\activate
+pip install -r requirements.txt
+python manage.py migrate           # also creates the authtoken_token table
+python manage.py createsuperuser   # only the superuser (portfolio owner) can add or delete
+python manage.py runserver
+```
+
+Reading projects and experiences needs no account. Adding a project or adding/deleting an experience needs the superuser's username and password in the app's login screen. Other accounts can log in, but the API answers `403` for writes.
+
+> **Deployment note:** the PWS deployment at `https://delitha-theodora-myportofolio.pws.cs.ui.ac.id` only serves this API after the backend branch above is pushed to PWS. Until then, run the backend locally as shown.
+
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/auth/token/` | Public | Exchange username + password for a token |
+| POST | `/api/v1/auth/logout/` | `Token <key>` | Revoke the token (`204 No Content`) |
+| GET | `/api/v1/projects/` | Public | List projects |
+| POST | `/api/v1/projects/` | `Token <key>` (superuser) | Create a project |
+| GET | `/api/v1/experiences/` | Public | List experiences, newest first |
+| POST | `/api/v1/experiences/` | `Token <key>` (superuser) | Create an experience |
+| DELETE | `/api/v1/experiences/<uuid>/` | `Token <key>` (superuser) | Delete an experience |
+
+### App
+
+1. Clone the repository and install the dependencies:
    ```bash
    git clone https://github.com/theodoradelitha/myportofolio_mobile.git
    cd myportofolio_mobile
-   ```
-3. Install dependencies:
-   ```bash
    flutter pub get
    ```
-4. Run the app (Chrome is the quickest target):
+2. Generate the JSON code for the models. The `*.g.dart` files are not committed, so this is needed after every fresh clone and every change to a file in `lib/models/`:
    ```bash
-   flutter run -d chrome
+   dart run build_runner build --delete-conflicting-outputs
    ```
-   You can also use an Android emulator or a connected device with `flutter run`.
-5. Check code quality and run the tests:
+3. Run the app. The backend address comes from `API_BASE_URL` (see `lib/config.dart`) and defaults to `http://10.0.2.2:8000`, which is the host computer as seen from the Android emulator:
    ```bash
+   # Android emulator, Django on the same computer (default address)
+   flutter run
+
+   # Chrome
+   flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+
+   # A real phone on the same Wi-Fi (start Django with: python manage.py runserver 0.0.0.0:8000
+   # and add the computer's IP to ALLOWED_HOSTS), or the deployed backend
+   flutter run --dart-define=API_BASE_URL=http://<computer-ip>:8000
+   flutter run --dart-define=API_BASE_URL=https://delitha-theodora-myportofolio.pws.cs.ui.ac.id
+   ```
+   `API_BASE_URL` has no trailing slash. Android allows plain HTTP (`android:usesCleartextTraffic="true"`) for local development only.
+4. Check and test the code (the same checks CI runs):
+   ```bash
+   dart format --output=none --set-exit-if-changed .
    flutter analyze
    flutter test
    ```
+5. Build a release APK:
+   ```bash
+   flutter build apk --release --dart-define=API_BASE_URL=https://delitha-theodora-myportofolio.pws.cs.ui.ac.id
+   ```
+   Without `--dart-define`, the APK uses `http://10.0.2.2:8000`, which only works inside the Android emulator. The APK built by CI (the `app-release-apk` artifact on the Actions run page) uses that default.
+
+### Testing the end-to-end flow
+
+1. Open View Experience while logged out: the experiences from Django are listed.
+2. Tap Add Experience: the login screen opens first. Log in as the superuser and save a new experience. It appears on the Django experience page and in View Experience.
+3. Open an experience and delete it (trash icon, then Delete). It disappears from the list and from Django.
+4. To check `401` handling: log in, delete your token in Django Admin (*Auth Token → Tokens*), then save the form. The app clears the session, shows *"Your session has expired"* and asks you to log in again.
+5. Log out from the drawer or the Logout card.
 
 ## Project Structure
 
 ```
 lib/
-├── main.dart                     # Entry point: MyApp and MaterialApp (uses AppTheme)
+├── main.dart                       # MyApp: MultiProvider (ApiClient, AuthState) + MaterialApp
+├── config.dart                     # apiBaseUrl from --dart-define=API_BASE_URL
 ├── models/
-│   ├── item_homepage.dart        # Action card data: name, icon, color, optional action
-│   ├── project.dart              # Project data model
-│   └── experience.dart           # Experience data model (fields and categories from Django)
+│   ├── item_homepage.dart          # Action card data: name, icon, color, optional action
+│   ├── project.dart                # @JsonSerializable Project (ProjectSerializer)
+│   └── experience.dart             # @JsonSerializable Experience (ExperienceSerializer)
 ├── data/
-│   ├── portfolio_data.dart       # Static content copied from my Django portfolio
-│   ├── project_store.dart        # In-memory project list shared between pages
-│   └── experience_store.dart     # In-memory experience list (form → About Me)
+│   └── portfolio_data.dart         # Static roles shown in the header and About Me
+├── services/
+│   ├── api_client.dart             # ApiClient + ApiException: every HTTP call
+│   └── auth_state.dart             # AuthState (ChangeNotifier): token, login, logout
 ├── screens/
-│   ├── menu.dart                 # MyHomePage (StatelessWidget) and its action grid
-│   ├── project_list_page.dart    # View Projects page
-│   ├── project_form_page.dart    # Add Project form (StatefulWidget)
-│   └── experience_form_page.dart # Add Experience form (StatefulWidget)
+│   ├── menu.dart                   # MyHomePage and its action grid
+│   ├── login_page.dart             # Token login form
+│   ├── project_list_page.dart      # Projects: FutureBuilder + RefreshIndicator
+│   ├── project_detail_page.dart    # One project
+│   ├── project_form_page.dart      # Add Project (authenticated POST)
+│   ├── experience_list_page.dart   # Experience: FutureBuilder + RefreshIndicator
+│   ├── experience_detail_page.dart # One experience, with authenticated DELETE
+│   └── experience_form_page.dart   # Add Experience (authenticated POST)
 ├── theme/
-│   ├── app_colors.dart           # Color palette from my website's CSS variables
-│   └── app_theme.dart            # ThemeData: colors, fonts and component styles
+│   ├── app_colors.dart             # Color palette from my website's CSS variables
+│   └── app_theme.dart              # ThemeData: colors, fonts and component styles
 ├── utils/
-│   └── validators.dart           # Validation rules shared by both forms
+│   └── validators.dart             # Validation rules shared by the forms
 └── widgets/
-    ├── info_card.dart            # InfoCard
-    ├── item_card.dart            # ItemCard (InkWell + SnackBar)
-    ├── left_drawer.dart          # Drawer menu for moving between screens
-    ├── profile_header.dart       # Welcome header with role chips and stars
-    ├── project_card.dart         # Card for one project
-    ├── about_sheet.dart          # About Me bottom sheet
-    ├── summary_dialog.dart       # AlertDialog that summarises a saved form
-    └── portfolio_star.dart       # Star decoration from my website (CustomPainter)
-assets/
-└── fonts/
-    ├── butler/                   # Heading font
-    ├── tt_chocolates/            # Body font
-    └── genty/                    # Display font for project titles
+    ├── auth_guard.dart             # ensureLoggedIn + runAuthenticated (login, 401, 403)
+    ├── load_states.dart            # Error-with-Retry and pull-to-refresh empty views
+    ├── network_image_banner.dart   # 16:9 network image with loading/broken states
+    ├── experience_card.dart        # Card for one experience
+    ├── project_card.dart           # Card for one project
+    ├── info_card.dart              # InfoCard
+    ├── item_card.dart              # ItemCard (InkWell + SnackBar)
+    ├── left_drawer.dart            # Drawer menu, Login/Logout follow AuthState
+    ├── profile_header.dart         # Welcome header with role chips and stars
+    ├── about_sheet.dart            # About Me bottom sheet
+    ├── summary_dialog.dart         # AlertDialog that summarises a saved form
+    └── portfolio_star.dart         # Star decoration from my website (CustomPainter)
 test/
-└── widget_test.dart              # Widget tests and a color contrast test
+├── helpers/fake_backend.dart       # MockClient stand-in for the Django API
+├── models/                         # JSON tests for Project and Experience
+├── services/                       # ApiClient and AuthState tests
+└── widget_test.dart                # Screens, navigation, login, 401/403, delete
+.github/workflows/main.yaml         # CI (very_good_workflows) + release APK
 ```
 
 ---
@@ -103,6 +182,8 @@ test/
 - **Tutorial 09:** Added a `LeftDrawer` for navigating between Home, View Projects and Add Project, extended the Add Project form with a category `DropdownButtonFormField` and an optional, validated project link, showed the submitted data in an `AlertDialog` that resets the form, moved `menu.dart` into `screens/`, and switched the Material imports to `material_ui`. The work was done on the `feat/tutorial-nine` branch.
   - **Navigation choices:** `Navigator.push()` opens View Projects and Add Project from the home cards and the list's button, so Back returns to the previous screen. `Navigator.pop()` closes the drawer and the dialog. The drawer does not use `pushReplacement(MyHomePage())` like the tutorial example, because opening Home that way from another screen leaves two home screens in the stack. Instead, Home uses `popUntil` to go back to the existing home screen, and the other entries use `pushAndRemoveUntil`, so the stack is always home plus one screen.
 - **Assignment 8:** Added an Add Experience form (`ExperienceFormPage`) based on the Experience model of my Django portfolio, with a category dropdown, a `showDatePicker` end date, and validation for empty, whitespace-only, too long and malformed input. It opens from a new action card (`Navigator.push`) and a new drawer entry, shows a summary `AlertDialog` after a valid save, and adds the experience to About Me. Moved the link check and the summary dialog into shared code (`Validators`, `showSummaryDialog`) so both forms use the same logic, made the action grid use 2, 3 or 5 columns, and added widget tests for the new navigation, validation, dialog and keyboard layout (30 tests in total). The work was done on the `feat/assignment-eight` branch.
+- **Tutorial 10:** Connected the Projects section to the Django REST API. Added `http`, `provider` and `json_serializable`, a `@JsonSerializable` `Project` model, `ApiClient` with a typed `ApiException`, token login through `AuthState`, `LoginPage` and `ensureLoggedIn`, an authenticated Add Project form, and a GitHub Actions workflow (very_good_workflows + release APK). On the backend, enabled `TokenAuthentication`, `django-cors-headers` and token login/logout endpoints.
+- **Assignment 9:** Integrated the Experience section with Django. Added an Experience DRF API to the backend (`ExperienceSerializer`, owner-only writes, list/detail endpoints and API tests), rewrote the `Experience` model with `@JsonSerializable`, added `getExperiences`, `createExperience` and `deleteExperience` to `ApiClient`, built the experience list and detail pages, refactored the Assignment 8 form to send an authenticated `POST`, and added authenticated `DELETE` from the detail page. Moved the 401/403 handling into one `runAuthenticated` helper used by both forms and the delete action, replaced the in-memory experience store with the API, and added model, `MockClient` and widget tests (101 tests in total).
 
 ---
 
@@ -537,3 +618,193 @@ After completing the implementation, I checked the application using several met
 - `can you walk me through my experience form code? i want to make sure i actually understand what each part does before my evaluation.`
 
 ---
+
+# Assignment 9
+
+### 1. Why use `@JsonSerializable(fieldRename: FieldRename.snake)` and `@JsonKey(includeToJson: false)` instead of sending a raw `Map<String, dynamic>` from the widget? What bug does it prevent in my model?
+
+Using a raw `Map<String, dynamic>` means that each widget has to manually provide the correct key names expected by the Django API. This can become error-prone, especially because Dart uses camelCase while the backend uses snake_case. A typo in a map key might not even cause a Dart error, since the map is still valid.
+
+In my `Experience` model, I use `@JsonSerializable(fieldRename: FieldRename.snake)` so the generated serialization code automatically converts fields such as `endedAt` and `startedAt` into `ended_at` and `started_at`. This means the widgets can work with a typed `Experience` object instead of manually building request maps.
+
+One bug this prevents is sending the wrong key when creating or updating an Experience. For example, if I manually sent `{'endedAt': '2026-11-01'}`, Django REST Framework would not recognize that key and could ignore it. The request might still return `201`, but `ended_at` would remain `null`. As a result, an Experience that should be finished could appear as "Ongoing" in the app and on the website.
+
+Using generated serialization helps prevent this mismatch. I also have tests that check the generated JSON and the request body sent by the form.
+
+I use `@JsonKey(includeToJson: false)` for `id` and `startedAt` because these values are generated by Django. The `id` is generated using `UUIDField(default=uuid4)`, while `startedAt` uses `auto_now_add=True`. The Flutter app still needs to read these fields from the API response, but it should not send its own values when creating an Experience. The backend also enforces this through `read_only_fields`, and its tests check that manually submitted values for these fields are ignored.
+
+There are also a few backend-specific details handled by the model. For example, the `category` field sends the actual value stored by Django, such as `"part-time"` or `"resesarch"`, instead of the label displayed in the dropdown. The spelling `"resesarch"` is already used in the Django model's choices, so the Flutter app needs to match it. I also use a `JsonConverter` for dates so that a date selected in Jakarta is sent as UTC midnight. Without handling the timezone properly, the date could be stored as the previous day.
+
+### 2. Why must the `Future` for `FutureBuilder` be created in `initState()` and not in `build()`, and why should `ApiClient` throw `ApiException` instead of returning `null` for non-2xx responses?
+
+The main reason is that Flutter can call `build()` multiple times while a page is open. For example, this can happen when the keyboard opens, when `setState()` is called, or when another widget causes the page to rebuild.
+
+If I call `getExperiences()` directly inside `build()`, every rebuild can create a new `Future` and send another GET request to the API. This can make the loading indicator appear repeatedly and cause unnecessary requests.
+
+Instead, I create `_experiencesFuture` in `initState()`. This means the initial request is made when the page is created, rather than every time it rebuilds. When I actually want to refresh the data, I call `_reload()` to create a new Future. This is used by features such as pull-to-refresh, Retry, returning from the form, and deleting an item.
+
+I also have a widget test called "View Experience lists experiences from the API once". It checks that the page does not send multiple GET requests just because it rebuilds.
+
+For `ApiClient`, throwing an `ApiException` is better than returning `null` when a request fails because the app needs to distinguish between a successful response with no data and an actual error.
+
+For example, an empty list means that there are currently no Experiences to display. A server error such as `500` means that something went wrong with the request. If both situations returned `null` or an empty list, the page might incorrectly show "No experiences found" instead of an error message.
+
+When `ApiClient` throws an `ApiException`, `FutureBuilder` can detect the error through `snapshot.hasError` and display the appropriate error state with a Retry option. The exception also stores the HTTP status code, which allows the app to handle different errors differently.
+
+For example:
+- `401` means the user's authentication is no longer valid, so `runAuthenticated` clears the session and asks the user to log in again.
+- `403` means the user is authenticated but does not have permission to perform the action.
+- Other errors display an appropriate error message.
+
+I also made sure that the error message shown to users does not expose the raw Django response body. When `DEBUG=True`, Django can return an HTML error page containing a traceback, which should not be displayed directly in the app.
+
+### 3. Compare Django's `SessionAuthentication` with DRF's `TokenAuthentication`. Why does myportfolio_mobile use tokens while sessions stay enabled on the backend?
+
+`SessionAuthentication` and `TokenAuthentication` are two different ways for Django REST Framework to identify an authenticated user.
+
+With `SessionAuthentication`, the user logs in through the website and Django creates a session. The browser stores the session ID in a cookie called `sessionid` and sends it automatically with later requests.
+
+Because browsers automatically include cookies, Django also requires CSRF protection for unsafe requests such as `POST`, `PUT`, `PATCH`, and `DELETE`. In my website, the JavaScript `fetch()` requests send the CSRF token through the `X-CSRFToken` header.
+
+With `TokenAuthentication`, the user first sends a request to `POST /api/v1/auth/token/` to obtain an authentication token. The client then includes that token in the `Authorization` header using the format `Authorization: Token <key>`.
+
+The main difference is that the token is sent explicitly by the client instead of being automatically attached as a browser cookie. Because of this, DRF does not require CSRF validation for these token-authenticated requests. One of the backend tests, `test_owner_token_can_create_project_without_csrf`, checks that a token-authenticated request can create a project without a CSRF token.
+
+Myportfolio_mobile uses `TokenAuthentication` because Flutter is not running inside a browser. The `http` package does not automatically manage Django's session cookies or provide a CSRF token from a Django page. Using a token is more straightforward because the app can store the token in `AuthState` and add it to requests through `ApiClient._authHeader`.
+
+When the user logs out, the app calls `/api/v1/auth/logout/`, which deletes the token from the backend. This makes the token invalid on the server as well.
+
+However, `SessionAuthentication` still needs to stay enabled because the website continues to use Django sessions. The existing Blog and Projects pages use browser requests that rely on the user's login session. Django Admin and the browsable API can also use session authentication.
+
+Both authentication classes are therefore kept in `DEFAULT_AUTHENTICATION_CLASSES`, with `TokenAuthentication` listed first and `SessionAuthentication` second. The order matters because DRF uses the first authentication class when generating the `WWW-Authenticate` header. With token authentication first, an unauthenticated request can return `401` with `WWW-Authenticate: Token`, instead of `403`. This helps the Flutter app recognize when the user needs to log in again.
+
+One limitation of DRF's basic token authentication is that tokens do not expire automatically, and each user has only one token. This means logging out from one device can invalidate the token used by another device. For my single-owner portfolio, this is acceptable, but a larger application would probably need a more advanced authentication system with expiring tokens.
+
+### 4. What do the `build` (very_good_workflows) and `build_apk` jobs in `.github/workflows/main.yaml` do, and why is `*.g.dart` in `.gitignore` even though CI needs those files?
+
+The GitHub Actions workflow is used to automatically check the project when code is pushed to `main` or a pull request is created. It also builds an APK after the CI checks have passed.
+
+The `build` job uses the reusable workflow from `VeryGoodOpenSource/very_good_workflows`. It handles several checks, including:
+
+- Checking out the project and setting up Flutter stable.
+- Installing the required packages.
+- Running the project's setup command.
+- Running `build_runner` to generate files such as `project.g.dart` and `experience.g.dart`.
+- Checking the code format using `dart format --set-exit-if-changed lib test`.
+- Running `flutter analyze lib test`.
+- Running the tests using `very_good test`.
+
+The tests are also run with randomized ordering. This helps check whether tests depend on each other or accidentally rely on a specific execution order.
+
+The workflow also excludes generated `.g.dart` files from the coverage report because they are generated automatically rather than written manually. The `min_coverage: 0` setting means there is no minimum coverage percentage required for the workflow to pass.
+
+After the `build` job succeeds, the `build_apk` job can run because it has `needs: build`. It sets up Flutter again, installs the packages, runs `build_runner`, and builds the release APK using `flutter build apk --release`.
+
+The resulting APK is uploaded as a GitHub Actions artifact named `app-release-apk`. The `if-no-files-found: error` setting makes the job fail if the APK cannot be found, instead of silently completing without producing the expected file.
+
+The reason `*.g.dart` is included in `.gitignore` is that these files are generated from the original Dart models and annotations. For example, `experience.g.dart` is generated from `experience.dart`. The model file is the source of truth, so committing generated files is unnecessary and can cause problems if someone updates the model but forgets to regenerate the corresponding `.g.dart` file.
+
+Instead, CI runs `build_runner` to generate these files before analyzing and testing the project. This means the generated code is based on the current source code rather than relying on an older generated file that might not match the model anymore.
+
+I also encountered an issue related to this during the assignment. My initial `Experience` constructor used `this.category = defaultCategory`, which caused the generated code to fail. `flutter analyze` did not catch it because generated `.g.dart` files are excluded in `analysis_options.yaml`, but the tests failed when the generated code could not be loaded. I fixed the constructor by changing it to `this.category = Experience.defaultCategory`.
+
+This helped me understand why generating the files during CI is important. Even though the generated files are not committed, they still need to be generated and checked as part of the workflow.
+
+---
+
+# AI Disclosure & Reflection (Assignment 9)
+
+### 1. Tools Used
+
+I used Claude Code (Claude Opus 5.5) through VS Code as a learning and coding assistant. I provided it with the Assignment 9 and Tutorial 10 materials, as well as access to my existing Flutter and Django projects.
+
+### 2. Prompting Strategy
+
+I started by asking Claude to inspect my existing projects and help me plan how to approach Assignment 9. I wanted to make sure the implementation followed the assignment requirements while still fitting the structure and code I already had, instead of blindly copying the tutorial.
+
+Throughout the assignment, I worked through the implementation with Claude. There were parts that I worked on myself after discussing the approach, and there were also parts where I asked Claude to help with the implementation because I was confused or unsure how to proceed.
+
+When I got stuck, I asked follow-up questions to understand the problem and the suggested solution. I also asked Claude to review the changes and check whether they matched the assignment requirements. I did not simply accept every suggestion without reviewing it, especially when something did not work as expected.
+
+### 3. Parts Where I Used AI Assistance
+
+I used Claude's assistance in several parts of the assignment, with different levels of involvement:
+
+- **Planning and understanding the project:** Reviewing the existing Flutter and Django structures, identifying what needed to be added, and deciding how the new Experience feature should fit into the existing project.
+- **Backend implementation:** Getting help with the Experience API, including the model, serializer, views, permissions, and API behavior.
+- **Flutter implementation:** Getting help with connecting the app to the API, handling authentication, and implementing the Experience-related pages and interactions.
+- **Testing and debugging:** Asking Claude to help identify errors, review test results, and fix issues that appeared during implementation.
+- **Documentation:** Getting help updating the README to reflect the changes made for the assignment.
+
+Some implementation work was done with Claude's help, while other parts involved me following the suggested approach and working through the changes myself. I used Claude more actively when I was unfamiliar with a concept or had difficulty figuring out how to implement something.
+
+### 4. Critical Analysis and Manual Adjustments
+
+One thing I learned during this assignment was that having code generated does not mean it will automatically work correctly with the rest of the project.
+
+For example, I initially assumed that the backend already had the Experience API, but after inspecting the project, I realized that it needed to be implemented. I had to clarify the direction of the assignment and work through the decision to add the Experience API rather than use an existing endpoint.
+
+I also encountered several issues during implementation:
+
+- The Django category choices included the spelling `"resesarch"`. Although it looked like a typo, it was the value already defined in the backend, so the Flutter app needed to send that exact value.
+- The initial `Experience` constructor used `this.category = defaultCategory`, which caused an issue in the generated code. I changed it to `Experience.defaultCategory`.
+- I encountered date-formatting issues and had to check how dates were being converted between Flutter and Django.
+- There were also issues with an automated edit that resulted in an incorrect date display and duplicated content. These needed to be reviewed and corrected instead of assuming the generated changes were correct.
+
+These experiences reminded me that I still needed to understand the code and check how the different parts of the application worked together. I also learned that generated code and automated checks do not necessarily catch every issue, so reviewing the actual implementation is still important.
+
+### 5. Testing and Verification
+
+I used automated tests and local checks to verify the implementation. The checks I ran included:
+
+- 80 Django backend tests.
+- Running `build_runner` to generate the required Dart serialization files.
+- `dart format` to check formatting.
+- `flutter analyze` to check for issues in the Flutter code.
+- 101 Flutter tests, including running tests with randomized ordering.
+- A Flutter web release build.
+- A release APK build.
+- HTTP checks against a temporary Django test server to check successful requests, error responses, and authentication behavior.
+
+However, passing automated tests does not mean every user flow has been manually verified. I still need to check the following flows in the actual app:
+
+- [x] Viewing the public Experience list.
+- [x] Adding an Experience while logged in and checking that it is saved.
+- [x] Deleting an Experience and confirming that it is also removed from Django.
+- [x] Checking that an invalidated token requires the user to log in again.
+- [x] Logging out through the drawer and home screen.
+- [x] Checking the GitHub Actions workflow and confirming that the APK artifact is uploaded.
+
+I also initially had difficulty with the Android SDK setup before I was able to build the APK locally.
+
+### 6. Prompting History / Log
+
+My prompting process was mainly iterative. I first asked Claude to inspect the existing projects and help me plan the implementation based on the assignment and tutorial. After that, I asked for help with specific parts when I encountered problems or did not understand how to proceed.
+
+Some examples of the prompts and follow-up instructions I used during the process include:
+
+**1. Understanding the existing project and planning the implementation**
+
+> I have provided the Assignment 9 and Tutorial 10 materials. First, inspect my existing Flutter and Django projects. Help me understand what needs to be implemented and create a step-by-step plan that follows the assignment requirements while adapting to my current project structure. Don't blindly copy the tutorial if my project already has a different implementation.
+
+**2. Clarifying the backend implementation**
+
+> Can you inspect my Django backend and check whether the Experience API already exists? Explain what is currently available and what still needs to be implemented. Help me decide how to approach this without unnecessarily changing the existing website features.
+
+**3. Understanding the Flutter and API integration**
+
+> I'm still confused about how the Flutter app should communicate with the Django API. Walk me through how the API client, authentication, and Experience model work together. Explain the purpose of each part before making changes.
+
+**4. Getting help when stuck during implementation**
+
+> I'm having trouble understanding this part of the implementation. Can you explain what is causing the issue, why the current approach isn't working, and what the possible solutions are? Help me fix it while keeping the existing project structure.
+
+**5. Reviewing and debugging the implementation**
+
+> Please review the changes against the assignment requirements. Check for incorrect behavior, missing cases, and possible issues between the Flutter and Django implementations. Don't assume the implementation is correct just because it passes the current tests.
+
+**6. Testing and final verification**
+
+> Help me identify which tests and checks I should run before submitting. Explain what each check verifies, help me investigate any failures, and distinguish between things that have passed automated tests and things that still need to be tested manually.
+
+These prompts represent the general approach I used throughout the assignment. I also asked additional follow-up questions and requested adjustments whenever I encountered errors or needed clarification.
