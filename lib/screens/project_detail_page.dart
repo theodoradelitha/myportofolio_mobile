@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/models/project.dart';
 import 'package:myportofolio_mobile/services/api_client.dart';
+import 'package:myportofolio_mobile/widgets/network_image_banner.dart';
 import 'package:myportofolio_mobile/widgets/portfolio_star.dart';
 import 'package:provider/provider.dart';
 
@@ -28,8 +29,9 @@ class ProjectDetailPage extends StatelessWidget {
               children: [
                 // Only projects with a real image get the image section.
                 if (project.hasImage) ...[
-                  _ProjectImage(
+                  NetworkImageBanner(
                     url: project.imageUrl(context.read<ApiClient>().baseUrl),
+                    semanticLabel: 'Project image',
                   ),
                   const SizedBox(height: 16.0),
                 ],
@@ -100,49 +102,6 @@ class _Section extends StatelessWidget {
           const SizedBox(height: 8.0),
           child,
         ],
-      ),
-    );
-  }
-}
-
-class _ProjectImage extends StatelessWidget {
-  final String url;
-
-  const _ProjectImage({required this.url});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12.0),
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Image.network(
-          url,
-          fit: BoxFit.cover,
-          semanticLabel: 'Project image',
-          // On Flutter Web, images from another origin need CORS headers,
-          // which runserver's static files and many image hosts don't send.
-          // Falling back to an HTML <img> element shows them anyway. Other
-          // platforms ignore this setting.
-          webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-          loadingBuilder: (context, child, progress) => progress == null
-              ? child
-              : const Center(child: CircularProgressIndicator()),
-          // A broken link or blocked image shows a placeholder instead of
-          // Flutter's error widget.
-          errorBuilder: (context, error, stackTrace) => ColoredBox(
-            color: colorScheme.surfaceContainerHighest,
-            child: Center(
-              child: Icon(
-                Icons.broken_image_outlined,
-                size: 48.0,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

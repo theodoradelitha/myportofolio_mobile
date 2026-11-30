@@ -5,6 +5,7 @@ import 'package:myportofolio_mobile/screens/project_form_page.dart';
 import 'package:myportofolio_mobile/services/api_client.dart';
 import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:myportofolio_mobile/widgets/load_states.dart';
 import 'package:myportofolio_mobile/widgets/project_card.dart';
 import 'package:provider/provider.dart';
 
@@ -85,26 +86,19 @@ class _ProjectListPageState extends State<ProjectListPage> {
             final message = error is ApiException
                 ? error.message
                 : 'Something went wrong while loading projects.';
-            return _ErrorState(message: message, onRetry: _reload);
+            return LoadErrorView(
+              title: 'Failed to load projects',
+              message: message,
+              onRetry: _reload,
+            );
           }
 
           final projects = snapshot.data ?? const <Project>[];
 
           if (projects.isEmpty) {
-            // A plain Center can't be scrolled, so pull-to-refresh would
-            // never trigger. AlwaysScrollableScrollPhysics lets it scroll
-            // (and refresh) even though the content fits on screen.
-            return RefreshIndicator(
+            return RefreshableEmptyView(
+              message: 'No projects found.',
               onRefresh: _reload,
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: SizedBox(
-                    height: constraints.maxHeight,
-                    child: const Center(child: Text('No projects found.')),
-                  ),
-                ),
-              ),
             );
           }
 
@@ -125,43 +119,6 @@ class _ProjectListPageState extends State<ProjectListPage> {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-
-  const _ErrorState({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off, size: 48.0, color: colorScheme.error),
-            const SizedBox(height: 12.0),
-            Text(
-              'Failed to load projects',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8.0),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 16.0),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
-            ),
-          ],
-        ),
       ),
     );
   }
