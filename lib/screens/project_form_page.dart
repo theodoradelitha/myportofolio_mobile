@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/models/project.dart';
 import 'package:myportofolio_mobile/services/api_client.dart';
-import 'package:myportofolio_mobile/services/auth_state.dart';
 import 'package:myportofolio_mobile/utils/validators.dart';
 import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
@@ -140,43 +139,15 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
 
   /// Sends the form to Django and returns the saved project, or null when
   /// the user cancelled login or the request failed (the error is shown).
-  ///
-  /// A 401 means the server no longer accepts the stored token (for example
-  /// it was revoked by logging out on another device). The session is
-  /// cleared and the user is asked to log in again, then the save is
-  /// retried once.
-  Future<Project?> _createProject({bool isRetry = false}) async {
-    final auth = context.read<AuthState>();
+  /// Login, 401 and 403 are handled by [runAuthenticated].
+  Future<Project?> _createProject() {
     final apiClient = context.read<ApiClient>();
-
-    if (!await ensureLoggedIn(context)) return null;
-    final token = auth.token;
-    if (token == null) return null;
-
-    try {
-      return await apiClient.createProject(_projectFromForm(), token: token);
-    } on ApiException catch (error) {
-      if (!mounted) return null;
-
-      if (error.isUnauthorized && !isRetry) {
-        auth.clearSession();
-        _showMessage('Your session has expired. Please log in again.');
-        return _createProject(isRetry: true);
-      }
-
-      _showMessage(
-        error.statusCode == 403
-            ? 'Only the portfolio owner can add projects.'
-            : error.message,
-      );
-      return null;
-    }
-  }
-
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    final project = _projectFromForm();
+    return runAuthenticated(
+      context,
+      (token) => apiClient.createProject(project, token: token),
+      forbiddenMessage: 'Only the portfolio owner can add projects.',
+    );
   }
 
   @override
