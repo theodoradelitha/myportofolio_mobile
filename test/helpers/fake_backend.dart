@@ -7,12 +7,16 @@ import 'package:myportofolio_mobile/services/api_client.dart';
 
 /// An in-memory stand-in for the Django API, used through `MockClient`.
 ///
-/// It follows the real backend's rules: the project list is public, wrong
-/// credentials give 400, writes without a valid token give 401, a valid
-/// token of a non-owner gives 403, and logout deletes the token (204).
+/// It follows the real backend's rules: the project and experience lists
+/// are public, wrong credentials give 400, writes without a valid token give
+/// 401, a valid token of a non-owner gives 403, deleting a missing
+/// experience gives 404, and logout deletes the token (204).
 class FakeBackend {
-  FakeBackend({List<Map<String, dynamic>>? projects})
-    : projects = [...(projects ?? defaultProjects)];
+  FakeBackend({
+    List<Map<String, dynamic>>? projects,
+    List<Map<String, dynamic>>? experiences,
+  }) : projects = [...(projects ?? defaultProjects)],
+       experiences = [...(experiences ?? defaultExperiences)];
 
   static const String baseUrl = 'http://test.local';
   static const String ownerUsername = 'owner';
@@ -44,7 +48,30 @@ class FakeBackend {
     },
   ];
 
+  /// Same shape as `ExperienceSerializer`, newest first.
+  static const List<Map<String, dynamic>> defaultExperiences = [
+    {
+      'id': '33333333-3333-3333-3333-333333333333',
+      'title': 'COMPFEST 18 - UX Academy Staff',
+      'description': 'Managed applicant outreach and UX camp sessions.',
+      'category': 'volunteer',
+      'thumbnail': 'https://example.com/compfest.png',
+      'started_at': '2026-09-02T03:15:00.123456Z',
+      'ended_at': '2026-10-20T00:00:00Z',
+    },
+    {
+      'id': '44444444-4444-4444-4444-444444444444',
+      'title': 'IDS Teaching Assistant',
+      'description': 'Guided practical sessions and evaluated assignments.',
+      'category': 'resesarch',
+      'thumbnail': '',
+      'started_at': '2026-08-15T08:00:00Z',
+      'ended_at': null,
+    },
+  ];
+
   final List<Map<String, dynamic>> projects;
+  final List<Map<String, dynamic>> experiences;
 
   /// Valid tokens, mapped to the username they belong to.
   final Map<String, String> tokens = {};
@@ -59,6 +86,13 @@ class FakeBackend {
   /// When set, project list requests wait until it is completed.
   Completer<void>? holdProjectList;
 
+  /// When set, the experience list answers with this status and an HTML
+  /// body.
+  int? failExperienceListWith;
+
+  /// When set, experience list requests wait until it is completed.
+  Completer<void>? holdExperienceList;
+
   int _nextId = 1;
 
   late final ApiClient apiClient = ApiClient(
@@ -68,6 +102,10 @@ class FakeBackend {
 
   int get projectListRequests => requests
       .where((r) => r.method == 'GET' && r.url.path == '/api/v1/projects/')
+      .length;
+
+  int get experienceListRequests => requests
+      .where((r) => r.method == 'GET' && r.url.path == '/api/v1/experiences/')
       .length;
 
   /// Revokes every token, as if the user logged out on another device.
@@ -89,13 +127,72 @@ class FakeBackend {
         return _obtainToken(request);
       case 'POST /api/v1/projects/':
         return _createProject(request);
+      case 'GET /api/v1/experiences/':
+        await holdExperienceList?.future;
+        final status = failExperienceListWith;
+        if (status != null) {
+          return http.Response('<html>Traceback: secret</html>', status);
+        }
+        return _json(experiences, 200);
+      case 'POST /api/v1/experiences/':
+        return _createExperience(request);
       case 'POST /api/v1/auth/logout/':
         final token = _tokenOf(request);
         if (token == null) return _json({'detail': 'Invalid token.'}, 401);
         tokens.remove(token);
         return http.Response('', 204);
     }
+    final experienceDetail = RegExp(r'^/api/v1/experiences/([^/]+)/$')
+        .firstMatch(request.url.path);
+    if (request.method == 'DELETE' && experienceDetail != null) {
+      return _deleteExperience(request, experienceDetail.group(1)!);
+    }
     return _json({'detail': 'Not found.'}, 404);
+  }
+
+  /// The 401 or 403 response for a write, or null when the owner sent it.
+  http.Response? _rejectNonOwner(http.Request request, String section) {
+    final token = _tokenOf(request);
+    if (token == null) return _json({'detail': 'Invalid token.'}, 401);
+    if (tokens[token] != ownerUsername) {
+      return _json({
+        'detail': 'Only the portfolio owner can change $section.',
+      }, 403);
+    }
+    return null;
+  }
+
+  http.Response _createExperience(http.Request request) {
+    final rejected = _rejectNonOwner(request, 'experiences');
+    if (rejected != null) return rejected;
+
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    if ((body['title'] as String? ?? '').trim().isEmpty) {
+      return _json({
+        'title': ['This field may not be blank.'],
+      }, 400);
+    }
+    final created = {
+      'category': 'full-time',
+      'thumbnail': '',
+      'ended_at': null,
+      ...body,
+      // Django sets these, whatever the client sent.
+      'id': 'created-${_nextId++}',
+      'started_at': '2026-11-30T05:00:00Z',
+    };
+    experiences.insert(0, created);
+    return _json(created, 201);
+  }
+
+  http.Response _deleteExperience(http.Request request, String id) {
+    final rejected = _rejectNonOwner(request, 'experiences');
+    if (rejected != null) return rejected;
+
+    final index = experiences.indexWhere((e) => e['id'] == id);
+    if (index == -1) return _json({'detail': 'Not found.'}, 404);
+    experiences.removeAt(index);
+    return http.Response('', 204);
   }
 
   http.Response _obtainToken(http.Request request) {
@@ -113,13 +210,8 @@ class FakeBackend {
   }
 
   http.Response _createProject(http.Request request) {
-    final token = _tokenOf(request);
-    if (token == null) return _json({'detail': 'Invalid token.'}, 401);
-    if (tokens[token] != ownerUsername) {
-      return _json({
-        'detail': 'Only the portfolio owner can change projects.',
-      }, 403);
-    }
+    final rejected = _rejectNonOwner(request, 'projects');
+    if (rejected != null) return rejected;
 
     final body = jsonDecode(request.body) as Map<String, dynamic>;
     if ((body['title'] as String? ?? '').trim().isEmpty) {

@@ -5,9 +5,10 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:myportofolio_mobile/data/experience_store.dart';
 import 'package:myportofolio_mobile/main.dart';
+import 'package:myportofolio_mobile/screens/experience_detail_page.dart';
 import 'package:myportofolio_mobile/screens/experience_form_page.dart';
+import 'package:myportofolio_mobile/screens/experience_list_page.dart';
 import 'package:myportofolio_mobile/screens/login_page.dart';
 import 'package:myportofolio_mobile/screens/menu.dart';
 import 'package:myportofolio_mobile/screens/project_detail_page.dart';
@@ -18,6 +19,7 @@ import 'package:myportofolio_mobile/theme/app_colors.dart';
 import 'package:myportofolio_mobile/widgets/info_card.dart';
 import 'package:myportofolio_mobile/widgets/item_card.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:myportofolio_mobile/widgets/network_image_banner.dart';
 import 'package:provider/provider.dart';
 
 import 'helpers/fake_backend.dart';
@@ -27,7 +29,6 @@ void main() {
 
   setUp(() {
     backend = FakeBackend();
-    ExperienceStore.reset();
   });
 
   Future<void> pumpApp(WidgetTester tester) async {
@@ -514,6 +515,236 @@ void main() {
     });
   });
 
+  group('Experience list', () {
+    testWidgets('View Experience lists experiences from the API once', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tapCard(tester, 'View Experience');
+
+      expect(find.text('My Experience'), findsOneWidget);
+      expect(find.text('COMPFEST 18 - UX Academy Staff'), findsOneWidget);
+      expect(find.text('VOLUNTEER • Ended Oct 20, 2026'), findsOneWidget);
+      // "resesarch" is the value Django stores; people see "Research".
+      expect(find.text('IDS Teaching Assistant'), findsOneWidget);
+      expect(find.text('RESEARCH • Ongoing'), findsOneWidget);
+
+      // Rebuilding the page must not start another request.
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(backend.experienceListRequests, 1);
+      // The public list is fetched without a token.
+      expect(backend.requests.single.headers['Authorization'], isNull);
+    });
+
+    testWidgets('shows a spinner while the request is running', (tester) async {
+      backend.holdExperienceList = Completer<void>();
+      await pumpApp(tester);
+      await tester.tap(find.widgetWithText(ItemCard, 'View Experience'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('IDS Teaching Assistant'), findsNothing);
+
+      backend.holdExperienceList!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('IDS Teaching Assistant'), findsOneWidget);
+    });
+
+    testWidgets('shows a friendly error and recovers with Retry', (
+      tester,
+    ) async {
+      backend.failExperienceListWith = 500;
+      await pumpApp(tester);
+      await tapCard(tester, 'View Experience');
+
+      expect(find.text('Failed to load experiences'), findsOneWidget);
+      expect(
+        find.text('The server ran into an error. Please try again later.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Traceback'), findsNothing);
+
+      backend.failExperienceListWith = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Failed to load experiences'), findsNothing);
+      expect(find.text('IDS Teaching Assistant'), findsOneWidget);
+      expect(backend.experienceListRequests, 2);
+    });
+
+    testWidgets('an empty list can still be pulled to refresh', (tester) async {
+      backend = FakeBackend(experiences: []);
+      await pumpApp(tester);
+      await tapCard(tester, 'View Experience');
+      expect(find.text('No experiences found.'), findsOneWidget);
+
+      backend.experiences.add({...FakeBackend.defaultExperiences.last});
+      await tester.fling(
+        find.text('No experiences found.'),
+        const Offset(0, 300),
+        1000,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No experiences found.'), findsNothing);
+      expect(find.text('IDS Teaching Assistant'), findsOneWidget);
+      expect(backend.experienceListRequests, 2);
+    });
+
+    testWidgets('the populated list can be pulled to refresh', (tester) async {
+      await pumpApp(tester);
+      await tapCard(tester, 'View Experience');
+
+      backend.experiences.removeAt(0);
+      await tester.fling(
+        find.text('IDS Teaching Assistant'),
+        const Offset(0, 300),
+        1000,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('COMPFEST 18 - UX Academy Staff'), findsNothing);
+      expect(backend.experienceListRequests, 2);
+    });
+
+    testWidgets('tapping an experience shows every field', (tester) async {
+      await pumpApp(tester);
+      await tapCard(tester, 'View Experience');
+      await tester.tap(find.text('COMPFEST 18 - UX Academy Staff'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExperienceDetailPage), findsOneWidget);
+      for (final text in [
+        'Managed applicant outreach and UX camp sessions.',
+        'Volunteer',
+        'Ended Oct 20, 2026',
+        'https://example.com/compfest.png',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Added: Sep 2, 2026'), findsOneWidget);
+      expect(find.text('End date: Oct 20, 2026'), findsOneWidget);
+      final image = tester.widget<Image>(
+        find.descendant(
+          of: find.byType(NetworkImageBanner),
+          matching: find.byType(Image),
+        ),
+      );
+      expect(
+        (image.image as NetworkImage).url,
+        'https://example.com/compfest.png',
+      );
+      // Visitors can read but get no Delete action.
+      expect(find.byTooltip('Delete experience'), findsNothing);
+    });
+
+    testWidgets('an ongoing experience without a thumbnail', (tester) async {
+      await pumpApp(tester);
+      await tapCard(tester, 'View Experience');
+      await tester.tap(find.text('IDS Teaching Assistant'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Research'), findsOneWidget);
+      expect(find.text('Ongoing'), findsOneWidget);
+      expect(find.text('End date: Ongoing'), findsOneWidget);
+      expect(find.text('No thumbnail provided.'), findsOneWidget);
+      expect(find.byType(NetworkImageBanner), findsNothing);
+    });
+
+    Future<void> openDetailLoggedIn(
+      WidgetTester tester, {
+      String username = FakeBackend.ownerUsername,
+    }) async {
+      await pumpApp(tester);
+      await logIn(tester, username: username);
+      await tapCard(tester, 'View Experience');
+      await tester.tap(find.text('IDS Teaching Assistant'));
+      await tester.pumpAndSettle();
+    }
+
+    Iterable<http.Request> deletes() =>
+        backend.requests.where((r) => r.method == 'DELETE');
+
+    testWidgets('delete asks for confirmation and can be cancelled', (
+      tester,
+    ) async {
+      await openDetailLoggedIn(tester);
+      await tester.tap(find.byTooltip('Delete experience'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete experience?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExperienceDetailPage), findsOneWidget);
+      expect(deletes(), isEmpty);
+      expect(backend.experiences, hasLength(2));
+    });
+
+    testWidgets('confirming delete removes it and refreshes the list', (
+      tester,
+    ) async {
+      await openDetailLoggedIn(tester);
+      await tester.tap(find.byTooltip('Delete experience'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      final request = deletes().single;
+      expect(
+        request.url.path,
+        '/api/v1/experiences/44444444-4444-4444-4444-444444444444/',
+      );
+      expect(request.headers['Authorization'], startsWith('Token '));
+      expect(backend.experiences, hasLength(1));
+
+      expect(find.byType(ExperienceListPage), findsOneWidget);
+      expect(find.text('Experience deleted.'), findsOneWidget);
+      expect(find.text('IDS Teaching Assistant'), findsNothing);
+      expect(backend.experienceListRequests, 2);
+    });
+
+    testWidgets('a visitor cannot delete and stays on the page', (
+      tester,
+    ) async {
+      await openDetailLoggedIn(tester, username: FakeBackend.visitorUsername);
+      await tester.tap(find.byTooltip('Delete experience'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Only the portfolio owner can delete experiences.'),
+        findsOneWidget,
+      );
+      expect(find.byType(ExperienceDetailPage), findsOneWidget);
+      expect(backend.experiences, hasLength(2));
+    });
+
+    testWidgets('a rejected token on delete asks to log in again', (
+      tester,
+    ) async {
+      await openDetailLoggedIn(tester);
+      backend.revokeAllTokens();
+      await tester.tap(find.byTooltip('Delete experience'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(authState(tester).isLoggedIn, isFalse);
+
+      await submitLogin(tester);
+      expect(deletes(), hasLength(2));
+      expect(backend.experiences, hasLength(1));
+      expect(find.byType(ExperienceListPage), findsOneWidget);
+    });
+  });
+
   group('Experience form', () {
     const saveExperience = 'Save Experience';
 
@@ -530,6 +761,20 @@ void main() {
       await fill(tester, 'Role / Position', 'Software Engineer Intern');
       await fill(tester, 'Description', 'Built internal tools in Flutter.');
     }
+
+    Future<void> openFormLoggedIn(
+      WidgetTester tester, {
+      String username = FakeBackend.ownerUsername,
+    }) async {
+      await pumpApp(tester);
+      await logIn(tester, username: username);
+      await tapCard(tester, 'Add Experience');
+      expect(find.byType(ExperienceFormPage), findsOneWidget);
+    }
+
+    Iterable<http.Request> experiencePosts() => backend.requests.where(
+      (r) => r.method == 'POST' && r.url.path == '/api/v1/experiences/',
+    );
 
     /// Opens the date picker from the End date field and picks the first
     /// day of the current month, which is never after today.
@@ -555,23 +800,30 @@ void main() {
       return MaterialLocalizations.of(context).formatShortDate(date);
     }
 
-    testWidgets('Add Experience card pushes the form and Back returns home', (
+    testWidgets('Add Experience asks a logged-out user to log in first', (
       tester,
     ) async {
       await pumpApp(tester);
       await tapCard(tester, 'Add Experience');
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(find.byType(ExperienceFormPage), findsNothing);
 
+      await submitLogin(tester);
       expect(find.byType(ExperienceFormPage), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(AppBar),
-          matching: find.text('Add Experience'),
-        ),
-        findsOneWidget,
-      );
 
+      // push() keeps home underneath, so Back returns to it.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(find.byType(MyHomePage), findsOneWidget);
+      expect(screensInStack(ExperienceFormPage), 0);
+    });
+
+    testWidgets('cancelling login does not open the form', (tester) async {
+      await pumpApp(tester);
+      await tapCard(tester, 'Add Experience');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
       expect(find.byType(MyHomePage), findsOneWidget);
       expect(screensInStack(ExperienceFormPage), 0);
     });
@@ -609,8 +861,7 @@ void main() {
     testWidgets('rejects empty and whitespace-only required fields', (
       tester,
     ) async {
-      await pumpApp(tester);
-      await openDrawerAndTap(tester, 'Add Experience');
+      await openFormLoggedIn(tester);
 
       await tapSave(tester, label: saveExperience);
       expect(find.text('Role cannot be empty.'), findsOneWidget);
@@ -624,12 +875,12 @@ void main() {
       expect(find.text('Description cannot be empty.'), findsOneWidget);
 
       expect(find.byType(AlertDialog), findsNothing);
-      expect(ExperienceStore.experiences.value.length, 2);
+      // Invalid input never reaches the server.
+      expect(experiencePosts(), isEmpty);
     });
 
     testWidgets('checks the role length and the thumbnail URL', (tester) async {
-      await pumpApp(tester);
-      await openDrawerAndTap(tester, 'Add Experience');
+      await openFormLoggedIn(tester);
 
       await fill(tester, 'Role / Position', 'a' * 256);
       await fill(tester, 'Description', 'Built internal tools in Flutter.');
@@ -642,7 +893,16 @@ void main() {
         find.text('Enter a full link starting with http:// or https://'),
         findsOneWidget,
       );
+
+      // Django's URLField allows at most 200 characters.
+      await fill(tester, 'Thumbnail URL', 'https://example.com/${'a' * 181}');
+      await tapSave(tester, label: saveExperience);
+      expect(
+        find.text('Thumbnail URL must be at most 200 characters.'),
+        findsOneWidget,
+      );
       expect(find.byType(AlertDialog), findsNothing);
+      expect(experiencePosts(), isEmpty);
 
       // Exactly 255 characters and an empty thumbnail are both allowed.
       await fill(tester, 'Role / Position', 'a' * 255);
@@ -654,8 +914,7 @@ void main() {
     testWidgets('picks the end date from a date picker and can clear it', (
       tester,
     ) async {
-      await pumpApp(tester);
-      await openDrawerAndTap(tester, 'Add Experience');
+      await openFormLoggedIn(tester);
 
       await tester.ensureVisible(field('End date'));
       await tester.pumpAndSettle();
@@ -685,17 +944,19 @@ void main() {
         isEmpty,
       );
 
-      // Without an end date the summary calls the experience ongoing.
+      // Without an end date the experience is sent as ongoing.
       await fillRequired(tester);
       await tapSave(tester, label: saveExperience);
       expect(find.text('End date: Ongoing'), findsOneWidget);
+      final body =
+          jsonDecode(experiencePosts().single.body) as Map<String, dynamic>;
+      expect(body['ended_at'], isNull);
     });
 
-    testWidgets('a valid experience is summarised and appears in About Me', (
+    testWidgets('a valid experience is sent to Django and listed', (
       tester,
     ) async {
-      await pumpApp(tester);
-      await tapCard(tester, 'Add Experience');
+      await openFormLoggedIn(tester);
 
       // The dropdown starts on the Django model's default category.
       expect(find.text('Full-Time'), findsOneWidget);
@@ -710,6 +971,19 @@ void main() {
       final endedAt = await pickFirstOfMonth(tester);
       final endDateText = formatDate(tester, endedAt);
       await tapSave(tester, label: saveExperience);
+
+      // The request body uses the serializer's snake_case keys and stored
+      // category value, carries the token, and leaves out server fields.
+      final request = experiencePosts().single;
+      expect(request.headers['Authorization'], startsWith('Token '));
+      final month = endedAt.month.toString().padLeft(2, '0');
+      expect(jsonDecode(request.body), {
+        'title': 'Software Engineer Intern',
+        'description': 'Built internal tools in Flutter.',
+        'category': 'volunteer',
+        'thumbnail': 'https://example.com/thumb.png',
+        'ended_at': '${endedAt.year}-$month-01T00:00:00.000Z',
+      });
 
       final dialog = find.byType(AlertDialog);
       expect(
@@ -731,11 +1005,7 @@ void main() {
           findsOneWidget,
         );
       }
-
-      final saved = ExperienceStore.experiences.value.last;
-      expect(saved.title, 'Software Engineer Intern');
-      expect(saved.endedAt, endedAt);
-      expect(saved.isLocalDraft, isTrue);
+      expect(backend.experiences.first['title'], 'Software Engineer Intern');
 
       // OK closes only the dialog: the form is still open, and reset.
       await tester.tap(find.text('OK'));
@@ -750,11 +1020,86 @@ void main() {
       expect(find.text('Full-Time'), findsOneWidget);
       expect(find.byTooltip('Clear end date'), findsNothing);
 
-      await openDrawerAndTap(tester, 'Home');
-      await tapCard(tester, 'About Me');
+      // The new entry comes back from the API in View Experience.
+      await openDrawerAndTap(tester, 'View Experience');
       expect(find.text('Software Engineer Intern'), findsOneWidget);
-      expect(find.text('Not synced'), findsOneWidget);
-      expect(find.text('Ended $endDateText'), findsOneWidget);
+      expect(find.text('VOLUNTEER • Ended $endDateText'), findsOneWidget);
+    });
+
+    testWidgets('the list reloads after adding from its button', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tapCard(tester, 'View Experience');
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      // The list's button is guarded too.
+      expect(find.byType(LoginPage), findsOneWidget);
+      await submitLogin(tester);
+
+      await fillRequired(tester);
+      await tapSave(tester, label: saveExperience);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExperienceListPage), findsOneWidget);
+      expect(backend.experienceListRequests, 2);
+      expect(find.text('Software Engineer Intern'), findsOneWidget);
+    });
+
+    testWidgets('a double tap on Save sends one request', (tester) async {
+      await openFormLoggedIn(tester);
+      await fillRequired(tester);
+
+      final save = find.text(saveExperience);
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.tap(save, warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(experiencePosts(), hasLength(1));
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('a rejected token logs out and asks to log in again', (
+      tester,
+    ) async {
+      await openFormLoggedIn(tester);
+      await fillRequired(tester);
+      backend.revokeAllTokens();
+
+      await tapSave(tester, label: saveExperience);
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(authState(tester).isLoggedIn, isFalse);
+      expect(
+        find.text('Your session has expired. Please log in again.'),
+        findsOneWidget,
+      );
+
+      await submitLogin(tester);
+      // The save is retried with the new token and succeeds.
+      expect(experiencePosts(), hasLength(2));
+      expect(find.text('Experience added successfully!'), findsOneWidget);
+      expect(backend.experiences.first['title'], 'Software Engineer Intern');
+    });
+
+    testWidgets('a logged-in visitor is told only the owner can add', (
+      tester,
+    ) async {
+      await openFormLoggedIn(tester, username: FakeBackend.visitorUsername);
+      await fillRequired(tester);
+      await tapSave(tester, label: saveExperience);
+
+      expect(
+        find.text('Only the portfolio owner can add experiences.'),
+        findsOneWidget,
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(authState(tester).isLoggedIn, isTrue);
+      expect(backend.experiences, hasLength(2));
     });
 
     testWidgets('Save stays reachable on a phone with the keyboard open', (
@@ -768,6 +1113,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       await pumpApp(tester);
+      await logIn(tester);
       await openDrawerAndTap(tester, 'Add Experience');
       await fillRequired(tester);
       await fill(tester, 'Thumbnail URL', 'https://example.com/thumb.png');
@@ -802,6 +1148,7 @@ void main() {
         'Home',
         'View Projects',
         'Add Project',
+        'View Experience',
         'Add Experience',
         'Login',
       ]) {
@@ -845,6 +1192,24 @@ void main() {
 
       await submitLogin(tester);
       expect(find.byType(ProjectFormPage), findsOneWidget);
+    });
+
+    testWidgets('Add Experience in the drawer asks to log in first', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await openDrawerAndTap(tester, 'Add Experience');
+      expect(find.byType(LoginPage), findsOneWidget);
+
+      await submitLogin(tester);
+      expect(find.byType(ExperienceFormPage), findsOneWidget);
+    });
+
+    testWidgets('View Experience in the drawer needs no login', (tester) async {
+      await pumpApp(tester);
+      await openDrawerAndTap(tester, 'View Experience');
+      expect(find.byType(ExperienceListPage), findsOneWidget);
+      expect(find.byType(LoginPage), findsNothing);
     });
 
     testWidgets('Home returns to the existing home screen', (tester) async {
@@ -895,12 +1260,25 @@ void main() {
   });
 
   group('Other actions', () {
-    testWidgets('About Me shows my roles and experience', (tester) async {
+    testWidgets('About Me shows my roles and links to my experience', (
+      tester,
+    ) async {
       await pumpApp(tester);
       await tapCard(tester, 'About Me');
 
+      expect(
+        find.text('Front-End Developer • UI/UX Design • UX Researcher'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('See my experience'));
+      await tester.pumpAndSettle();
+
+      // The sheet closes, and the list loads the experiences from the API.
+      expect(find.byType(ExperienceListPage), findsOneWidget);
       expect(find.text('IDS Teaching Assistant'), findsOneWidget);
-      expect(find.text('COMPFEST 18 - UX Academy Staff'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(MyHomePage), findsOneWidget);
     });
 
     testWidgets('Logout says so when nobody is logged in', (tester) async {
